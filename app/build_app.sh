@@ -5,7 +5,7 @@
 # once for Bluetooth access on first use. No Apple Developer account required for personal use.
 #
 # Usage:  ./app/build_app.sh [PYTHON]
-#   PYTHON  interpreter that can import the package + its deps (bleak, protobuf, flipper_ble_mcp).
+#   PYTHON  interpreter that can import the package + its deps (bleak, protobuf, pillow).
 #           Typically: make a venv, install the package, and pass its python:
 #             python3 -m venv .venv && .venv/bin/pip install -e . && ./app/build_app.sh .venv/bin/python
 set -e
@@ -24,9 +24,9 @@ if [[ ! -f "$WORKER" ]]; then
 fi
 SRCROOT=${WORKER:h:h}   # dir that contains the flipper_ble_mcp package (repo src/ or site-packages)
 
-# Pre-flight: the daemon's python must have bleak + protobuf AND be able to import the package.
-if ! PYTHONPATH="$SRCROOT" "$PYTHON" -c "import bleak, google.protobuf, flipper_ble_mcp" 2>/dev/null; then
-  echo "✗ $PYTHON can't import the runtime (needs: bleak, protobuf, flipper_ble_mcp)."
+# Pre-flight: the daemon's python must have the runtime deps AND be able to import the package.
+if ! PYTHONPATH="$SRCROOT" "$PYTHON" -c "import bleak, google.protobuf, PIL, flipper_ble_mcp" 2>/dev/null; then
+  echo "✗ $PYTHON can't import the runtime (needs: bleak, protobuf, pillow, flipper_ble_mcp)."
   echo "  Install into a venv and pass its python, e.g.:"
   echo "    python3 -m venv .venv && .venv/bin/pip install -e . && ./app/build_app.sh .venv/bin/python"
   exit 1
