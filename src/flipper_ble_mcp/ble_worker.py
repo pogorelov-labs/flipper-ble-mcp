@@ -90,18 +90,17 @@ def _input_frames(plan):
 
 def _fb_to_png(fb: bytes, path: str):
     """Decode the 1024-byte 128x64 8-page framebuffer -> 6x PNG."""
-    import numpy as np
     from PIL import Image
 
     W, H = 128, 64
-    arr = np.zeros((H, W), "uint8")
+    px = bytearray(W * H)  # 8-bit grayscale, row-major
     for page in range(8):
         for col in range(W):
             b = fb[page * W + col]
             for bit in range(8):
                 if (b >> bit) & 1:
-                    arr[page * 8 + bit, col] = 255
-    Image.fromarray(arr, "L").resize((W * 6, H * 6), Image.NEAREST).save(path)
+                    px[(page * 8 + bit) * W + col] = 255
+    Image.frombytes("L", (W, H), bytes(px)).resize((W * 6, H * 6), Image.NEAREST).save(path)
 
 
 def _make_proto(ser):
