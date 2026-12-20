@@ -12,6 +12,10 @@ set -e
 
 HERE=${0:A:h}
 PYTHON=${1:-$(command -v python3)}
+# `open` launches the app with cwd=/, so the baked-in interpreter path must be absolute.
+# (:a, not :A — resolving the venv's python symlink would lose its site-packages.)
+[[ "$PYTHON" == */* ]] || PYTHON=$(command -v "$PYTHON")
+PYTHON=${PYTHON:a}
 HOME_DIR=${FLIPPER_AI_HOME:-$HOME/.flipper-ble-mcp}
 mkdir -p "$HOME_DIR"
 
