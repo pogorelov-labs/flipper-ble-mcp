@@ -60,22 +60,26 @@ A persistent daemon keeps a single BLE connection open (status/reads ~0.1–0.3 
 
 ## Install
 > Prerequisites: **macOS**, a **Flipper Zero** (Momentum / Unleashed / official firmware), **Claude
-> Code** or **Claude Desktop**, Python 3.11+, and [`uv`](https://docs.astral.sh/uv/).
+> Code** or **Claude Desktop**, and Python 3.11+.
 
 ```bash
 git clone https://github.com/pogorelov-labs/flipper-ble-mcp && cd flipper-ble-mcp
-python3 -m venv .venv && .venv/bin/pip install -e .   # bleak, protobuf, mcp + the package
+python3 -m venv .venv && .venv/bin/pip install -e .   # the package + its dependencies
 ./app/build_app.sh .venv/bin/python                   # build + ad-hoc-sign the Bluetooth helper (one-time)
 ```
-Add the MCP server to Claude — `claude mcp add flipper-ble -- uvx flipper-ble-mcp`, or in your Claude Desktop config:
+Add the MCP server to Claude Code, from the repo root: `claude mcp add flipper-ble -- "$PWD/.venv/bin/flipper-ble-mcp"`. Or in your Claude Desktop config (absolute path required):
 
 ```json
 {
   "mcpServers": {
-    "flipper-ble": { "command": "uvx", "args": ["flipper-ble-mcp"] }
+    "flipper-ble": { "command": "/absolute/path/to/flipper-ble-mcp/.venv/bin/flipper-ble-mcp" }
   }
 }
 ```
+
+On the Flipper, turn on **Settings → Bluetooth**. The first connection asks macOS for Bluetooth access and may
+show a pairing PIN on the Flipper. If it is "not found", a phone is probably holding the link (one central at a
+time): quit the Flipper app, or forget the Flipper in the phone's Bluetooth settings.
 
 Then **run Claude Code in this repo**: the `flipper` skill + the KB are auto-discovered, so just ask —
 *"what's my Flipper's battery?"* / *"screenshot my Flipper."* (To use the skill outside the repo, copy
