@@ -19,6 +19,7 @@ classifiers = [
 dependencies = [
   "mcp>=1.2",
   "bleak>=0.22",
+  "pillow",        # screenshot PNG encoding
   "protobuf>=4",   # runtime for the vendored Flipper protobuf message classes (src/flipper_ble_mcp/_proto/, BSD-3)
 ]
 
