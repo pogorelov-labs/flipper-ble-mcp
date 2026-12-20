@@ -8,7 +8,7 @@ INSIDE the signed FlipperBLE.app (its own TCC principal) via `open FlipperBLE.ap
 --args daemon`. Reuses ble_worker's verified builders/parsers (single source of truth);
 only the held-connection orchestration is new.
 
-Protocol: newline-delimited JSON over AF_UNIX at ~/flipper-ai/bled.sock.
+Protocol: newline-delimited JSON over AF_UNIX at ~/.flipper-ble-mcp/bled.sock.
   request : {"cmd": "...", "args": [...]}\n
   response: {"ok": bool, "text": "...", "png_b64": "...", ...}\n
 
@@ -193,6 +193,17 @@ def _stream_done(mains):
 # ---- command handlers (return dict) -----------------------------------------
 async def h_health(args):
     return {"ok": True, "connected": bool(_client and _client.is_connected)}
+
+
+async def h_scan(args):
+    """Advertising probe. A connected Flipper stops advertising, so report a held link as found."""
+    if _client is not None and _client.is_connected:
+        return {"ok": True, "text": f"FLIPPER_FOUND {_client.address} (already connected to this daemon)"}
+    # Same finder the connect path uses: checks every advertisement, not just each device's last one.
+    d = await w._find_device()
+    if d is None:
+        return {"ok": False, "text": "no Flipper advertisement seen in 10s"}
+    return {"ok": True, "text": f"FLIPPER_FOUND {d.address} {d.name or ''}".rstrip()}
 
 
 async def h_info(args):
@@ -861,6 +872,7 @@ COMMANDS = {
     "selftest": h_selftest,
     "readlatest": h_read_latest,
     "info": h_info,
+    "scan": h_scan,
     "power": h_power,
     "ping": h_ping,
     "getdt": h_getdt,
@@ -891,7 +903,7 @@ COMMANDS = {
     "reboot": h_reboot,
 }
 # commands that need a live BLE link (everything except these state-only ones)
-_NEEDS_BLE = set(COMMANDS) - {"health", "selftest"}
+_NEEDS_BLE = set(COMMANDS) - {"health", "selftest", "scan"}
 
 
 async def _handle(req):
