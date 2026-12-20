@@ -26,9 +26,18 @@ def log(*a):
     print(*a, flush=True)
 
 
+# 16-bit service UUIDs a Flipper advertises (0x3080 + body colour) — survive a custom device name.
+ADV_UUIDS = {f"0000308{i}-0000-1000-8000-00805f9b34fb" for i in range(4)}
+
+
+def _is_flipper(d, adv):
+    n = d.name or adv.local_name or ""
+    return "flip" in n.lower() or any(u.lower() in ADV_UUIDS for u in adv.service_uuids or [])
+
+
 async def _find_device(timeout=10):
     """Robust + fast finder: scan with a detection callback and early-exit the moment the
-    Flipper is seen (matches by address OR name). Beats discover() — which always waits the
+    Flipper is seen (matches by address, name OR advertised service UUID). Beats discover() — which always waits the
     full timeout — and find_device_by_address, which is flaky on macOS CoreBluetooth."""
     from bleak import BleakScanner
 
@@ -36,8 +45,7 @@ async def _find_device(timeout=10):
     ev = asyncio.Event()
 
     def _cb(d, adv):
-        n = d.name or adv.local_name or ""
-        if d.address == ADDR or "flip" in n.lower():
+        if d.address == ADDR or _is_flipper(d, adv):
             found["d"] = d
             ev.set()
 
@@ -253,7 +261,7 @@ def do_scan():
         ds = await BleakScanner.discover(timeout=8, return_adv=True)
         for addr, (d, adv) in ds.items():
             n = d.name or adv.local_name or ""
-            if "flip" in n.lower():
+            if _is_flipper(d, adv):
                 log("FLIPPER_FOUND", addr, n, adv.rssi)
 
     asyncio.run(_s())
