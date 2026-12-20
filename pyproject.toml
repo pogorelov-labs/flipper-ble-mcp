@@ -17,7 +17,7 @@ classifiers = [
   "Topic :: Security",
 ]
 dependencies = [
-  "mcp>=1.2",
+  "mcp>=2.4,<3",
   "bleak>=0.22",
   "protobuf>=4",   # runtime for the vendored Flipper protobuf message classes (src/flipper_ble_mcp/_proto/, BSD-3)
 ]
