@@ -218,6 +218,7 @@ def scan() -> str:
     return (
         "❌ Flipper not found advertising over BLE. It may be connected to your phone "
         "(disconnect the Flipper app there) or asleep. Then retry."
+        f"\n\nDetail: {text}"
     )
 
 
