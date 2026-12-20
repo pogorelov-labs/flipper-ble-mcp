@@ -31,7 +31,10 @@ import os
 import subprocess
 import time
 
-from mcp.server.fastmcp import FastMCP, Image
+from mcp.server.mcpserver import Image, MCPServer
+from mcp.types import ToolAnnotations
+
+from flipper_ble_mcp import __version__
 
 HOME = os.environ.get("FLIPPER_AI_HOME") or os.path.expanduser("~/.flipper-ble-mcp")
 os.makedirs(HOME, exist_ok=True)
@@ -43,7 +46,46 @@ UPLOAD = f"{HOME}/ble_upload.bin"
 HEALTHWATCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flipper_healthwatch.py")
 PY = "/usr/bin/python3"  # stdlib-only watcher → system python, PATH-independent
 
-mcp = FastMCP("flipper-ble")
+mcp = MCPServer("flipper-ble", version=__version__)
+
+# ---- tool annotations (read-only vs destructive) for the client approval UI ---
+_RO = {
+    "scan",
+    "playbook",
+    "device_info",
+    "power_info",
+    "ping",
+    "get_datetime",
+    "desktop_is_locked",
+    "app_lock_status",
+    "screenshot",
+    "storage_list",
+    "storage_read",
+    "storage_stat",
+    "storage_info",
+    "storage_md5",
+    "app_get_error",
+    "gpio_read",
+    "selftest",
+    "read_latest",
+}
+_DESTRUCTIVE = {"storage_delete", "transmit_subghz", "transmit_infrared", "reboot", "run_badusb"}
+
+
+def tool():
+    """Register a tool with its read-only / destructive annotation, chosen by function name."""
+
+    def deco(fn):
+        if fn.__name__ in _RO:
+            ann = ToolAnnotations(read_only_hint=True)
+        elif fn.__name__ in _DESTRUCTIVE:
+            ann = ToolAnnotations(read_only_hint=False, destructive_hint=True)
+        else:
+            ann = None
+        return mcp.tool(annotations=ann)(fn)
+
+    return deco
+
 
 BUTTONS = {"up", "down", "left", "right", "ok", "back"}
 KINDS = {"short", "long", "press", "release"}
@@ -197,7 +239,7 @@ bands only. Full doc: resources/flipper-control-playbook.md.
 
 
 # ---- the operating manual (call this first) ---------------------------------
-@mcp.tool()
+@tool()
 def playbook() -> str:
     """The operating manual for driving this Flipper efficiently over BLE. CALL THIS FIRST in a fresh
     session before navigating the device: returns the data-first control algorithm, verified menu maps
@@ -207,7 +249,7 @@ def playbook() -> str:
 
 
 # ---- diagnostics ------------------------------------------------------------
-@mcp.tool()
+@tool()
 def scan() -> str:
     """Diagnostic: is the Flipper advertising over BLE right now? If not, it's most likely
     connected to your phone (only one BLE central at a time) or asleep. No device action."""
@@ -222,7 +264,7 @@ def scan() -> str:
 
 
 # ---- read / observe ---------------------------------------------------------
-@mcp.tool()
+@tool()
 def device_info() -> dict:
     """Read the Flipper's device_info (60+ fields: firmware, hardware revision, radio stack,
     battery, etc.) WIRELESSLY over BLE, as a {field: value} map. Read-only."""
@@ -233,7 +275,7 @@ def device_info() -> dict:
     return d or {"error": text or "(no output)"}
 
 
-@mcp.tool()
+@tool()
 def screenshot():
     """📷 Capture the Flipper's 128x64 screen as a PNG over BLE — the agent's eyes, wireless.
     Read-only/observational (safe to auto-allow)."""
@@ -246,7 +288,7 @@ def screenshot():
 
 
 # ---- control (input injection) ---------------------------------------------
-@mcp.tool()
+@tool()
 def press(button: str, kind: str = "short", then_screenshot: bool = True):
     """Inject a UI button over BLE to drive the Flipper wirelessly.
     button: up|down|left|right|ok|back. kind: short|long|press|release (default short).
@@ -268,7 +310,7 @@ def press(button: str, kind: str = "short", then_screenshot: bool = True):
     return text or "(no output)"
 
 
-@mcp.tool()
+@tool()
 def press_sequence(buttons: str, then_screenshot: bool = True):
     """Inject a SEQUENCE of buttons in ONE BLE connection — efficient multi-step navigation
     (one connect instead of one per press). buttons: space-separated btn[:kind], e.g.
@@ -291,7 +333,7 @@ def press_sequence(buttons: str, then_screenshot: bool = True):
     return text or "(no output)"
 
 
-@mcp.tool()
+@tool()
 def storage_list(path: str = "/ext") -> str:
     """List a directory on the Flipper's SD/internal storage over BLE (storage_list_request).
     path: e.g. '/ext' (SD root), '/ext/subghz', '/ext/nfc', '/ext/infrared', '/int'. Dirs are
@@ -302,7 +344,7 @@ def storage_list(path: str = "/ext") -> str:
     return text or "(no output)"
 
 
-@mcp.tool()
+@tool()
 def storage_read(path: str) -> str:
     """Read a file from the Flipper's storage over BLE (storage_read_request). Returns decoded text
     for text files (.sub / .nfc / .ir / configs, capped ~8 KB), or a binary summary + local path
@@ -312,28 +354,28 @@ def storage_read(path: str) -> str:
 
 
 # ---- read-only: storage metadata + diagnostics -----------------------------
-@mcp.tool()
+@tool()
 def storage_info(path: str = "/ext") -> str:
     """Free/total space on a Flipper filesystem over BLE (storage_info_request). path: '/ext' (SD)
     or '/int' (internal). Read-only."""
     return _text_call(["diskinfo", *path.split(" ")])
 
 
-@mcp.tool()
+@tool()
 def storage_stat(path: str) -> str:
     """Stat a file/dir on the Flipper over BLE (storage_stat_request) — type (FILE/DIR) + size.
     Read-only."""
     return _text_call(["stat", *path.split(" ")])
 
 
-@mcp.tool()
+@tool()
 def storage_md5(path: str) -> str:
     """MD5 hash of a file on the Flipper over BLE (storage_md5sum_request) — integrity check.
     Read-only."""
     return _text_call(["md5", *path.split(" ")], timeout=55)
 
 
-@mcp.tool()
+@tool()
 def power_info() -> dict:
     """Detailed battery/power info over BLE (system_power_info) as a {field: value} map: voltage,
     current, charge %, temperature, charging state. Read-only."""
@@ -344,25 +386,25 @@ def power_info() -> dict:
     return d or {"error": text or "(no output)"}
 
 
-@mcp.tool()
+@tool()
 def ping() -> str:
     """Ping the Flipper over BLE (system_ping) — liveness + round-trip echo check. Read-only."""
     return _text_call(["ping"], timeout=30)
 
 
-@mcp.tool()
+@tool()
 def get_datetime() -> str:
     """Read the Flipper's real-time clock over BLE (system_get_datetime). Read-only."""
     return _text_call(["getdt"], timeout=30)
 
 
-@mcp.tool()
+@tool()
 def desktop_is_locked() -> str:
     """Is the Flipper's desktop PIN-locked? over BLE (desktop_is_locked). Read-only."""
     return _text_call(["locked"], timeout=30)
 
 
-@mcp.tool()
+@tool()
 def app_lock_status() -> str:
     """Is an app currently running/locking the Flipper? over BLE (app_lock_status) — a good
     pre-check before app_launch. Read-only."""
@@ -370,21 +412,21 @@ def app_lock_status() -> str:
 
 
 # ---- gated control ----------------------------------------------------------
-@mcp.tool()
+@tool()
 def app_exit() -> str:
     """Cleanly EXIT the app currently running on the Flipper over BLE (app_exit_request) — back to
     the desktop/menu. Use before app_launch if an app is already running. Real action — approve per call."""
     return _text_call(["appexit"], timeout=30)
 
 
-@mcp.tool()
+@tool()
 def app_load_file(path: str) -> str:
     """Open a specific saved file in its app over BLE (app_load_file_request) — e.g. load a .sub into
     Sub-GHz. ⚠️ The matching app must already be running (app_launch it first). Real action."""
     return _text_call(["appload", *path.split(" ")], timeout=40)
 
 
-@mcp.tool()
+@tool()
 def app_button(args: str) -> str:
     """Press a NAMED in-app button over BLE (app_button_press + release). App-specific: in the
     universal IR / Sub-GHz / etc. apps this triggers actions (including transmit). args = the button
@@ -392,7 +434,7 @@ def app_button(args: str) -> str:
     return _text_call(["appbutton", *args.split(" ")], timeout=40)
 
 
-@mcp.tool()
+@tool()
 def set_datetime(when: str = "now") -> str:
     """Set the Flipper's clock over BLE (system_set_datetime). when='now' syncs to this Mac's time,
     or pass 'YYYY-MM-DD HH:MM:SS'. Real action."""
@@ -400,20 +442,20 @@ def set_datetime(when: str = "now") -> str:
     return _text_call(["setdt", *toks], timeout=30)
 
 
-@mcp.tool()
+@tool()
 def find_my_flipper() -> str:
     """Make the Flipper beep + flash to locate it over BLE (system_play_audiovisual_alert) — the one
     'output' reachable over BLE RPC (LED/vibro proper are CLI-only). Real action (noise + light)."""
     return _text_call(["alert"], timeout=30)
 
 
-@mcp.tool()
+@tool()
 def storage_mkdir(path: str) -> str:
     """Create a directory on the Flipper over BLE (storage_mkdir_request). Real action."""
     return _text_call(["mkdir", *path.split(" ")], timeout=40)
 
 
-@mcp.tool()
+@tool()
 def storage_delete(path: str, recursive: bool = False) -> str:
     """⚠️ DELETE a file/dir on the Flipper over BLE (storage_delete_request). recursive=True for a
     non-empty dir. Real action — irreversible."""
@@ -423,13 +465,13 @@ def storage_delete(path: str, recursive: bool = False) -> str:
     return _text_call(args, timeout=40)
 
 
-@mcp.tool()
+@tool()
 def storage_rename(old: str, new: str) -> str:
     """Rename/move a file or dir on the Flipper over BLE (storage_rename_request). Real action."""
     return _text_call(["rename", *old.split(" "), "->", *new.split(" ")], timeout=40)
 
 
-@mcp.tool()
+@tool()
 def storage_write(dest: str, content: str = "", local_path: str = "") -> str:
     """⚠️ WRITE/UPLOAD a file to the Flipper over BLE (chunked storage_write_request). Provide EITHER
     content (text, written as UTF-8) OR local_path (a file on this Mac to upload). dest = full Flipper
@@ -451,7 +493,7 @@ def storage_write(dest: str, content: str = "", local_path: str = "") -> str:
     return _text_call(["write", *dest.split(" ")], timeout=90)
 
 
-@mcp.tool()
+@tool()
 def app_launch(name: str, args: str = "", then_screenshot: bool = True):
     """Launch a Flipper app BY NAME over BLE (app_start_request) — skips UI navigation.
     name: exact app name, e.g. 'NFC', 'Sub-GHz', '125 kHz RFID', 'Infrared', 'GPIO', 'U2F',
@@ -476,7 +518,7 @@ def app_launch(name: str, args: str = "", then_screenshot: bool = True):
 
 
 # ---- app-driven RF transmit (gated; no direct TX RPC exists over BLE) -------
-@mcp.tool()
+@tool()
 def transmit_subghz(path: str, then_screenshot: bool = True):
     """⚠️ TRANSMIT a saved Sub-GHz capture over BLE — the app-driven TX path (there is NO direct
     Sub-GHz TX RPC). Launches the Sub-GHz app with the file as its launch arg, which drives straight
@@ -495,7 +537,7 @@ def transmit_subghz(path: str, then_screenshot: bool = True):
     return text or "(no output)"
 
 
-@mcp.tool()
+@tool()
 def transmit_infrared(path: str, then_screenshot: bool = True):
     """⚠️ Open a saved Infrared remote over BLE — the app-driven IR path. Launches the Infrared app
     with the .ir file as its launch arg, showing the remote's BUTTON LIST. path: e.g.
@@ -513,7 +555,7 @@ def transmit_infrared(path: str, then_screenshot: bool = True):
 
 
 # ---- app error / desktop unlock / reboot / GPIO -----------------------------
-@mcp.tool()
+@tool()
 def app_get_error() -> str:
     """Read the running app's last error as a HUMAN-READABLE string over BLE (app_get_error). Call this
     when an app_launch / app_button / transmit returns a bare status code, to get the app's own error
@@ -521,14 +563,14 @@ def app_get_error() -> str:
     return _text_call(["apperror"], timeout=30)
 
 
-@mcp.tool()
+@tool()
 def desktop_unlock() -> str:
     """Clear the Flipper's desktop lock over BLE (desktop_unlock_request). Note: likely clears the
     swipe-lock only, not a numeric PIN. Real action."""
     return _text_call(["unlock"], timeout=30)
 
 
-@mcp.tool()
+@tool()
 def reboot(mode: str = "OS") -> str:
     """⚠️ Reboot the Flipper over BLE (system_reboot). mode: OS (normal, default) | DFU (bootloader) |
     UPDATE. Use OS as a recovery action when the device is wedged; the BLE link drops as it restarts.
@@ -539,28 +581,28 @@ def reboot(mode: str = "OS") -> str:
     return _text_call(["reboot", mode], timeout=40)
 
 
-@mcp.tool()
+@tool()
 def gpio_read(pin: str) -> str:
     """Read a GPIO pin over BLE (gpio_read_pin). pin: PC0|PC1|PC3|PB2|PB3|PA4|PA6|PA7. Read-only.
     (Corrects the earlier 'GPIO is CLI-only' note — GPIO IS in the RPC schema.)"""
     return _text_call(["gpioread", pin], timeout=30)
 
 
-@mcp.tool()
+@tool()
 def gpio_write(pin: str, value: int) -> str:
     """Set a GPIO OUTPUT pin over BLE (gpio_write_pin). pin: PC0|PC1|PC3|PB2|PB3|PA4|PA6|PA7; value 0/1.
     Set the pin to OUTPUT first via gpio_set_mode. Real action."""
     return _text_call(["gpiowrite", pin, str(1 if value else 0)], timeout=30)
 
 
-@mcp.tool()
+@tool()
 def gpio_set_mode(pin: str, mode: str = "output") -> str:
     """Set a GPIO pin mode over BLE (gpio_set_pin_mode). pin: PC0|PC1|PC3|PB2|PB3|PA4|PA6|PA7;
     mode: output|input. Real action."""
     return _text_call(["gpiomode", pin, mode], timeout=30)
 
 
-@mcp.tool()
+@tool()
 def run_badusb(path: str, content: str = ""):
     """⚠️ Run a BadUSB (DuckyScript) payload over BLE: if `content` is given it's uploaded to `path`
     (storage_write) first, then the Bad USB app is launched on that file and started (press OK).
@@ -582,7 +624,7 @@ def run_badusb(path: str, content: str = ""):
     return press("ok", then_screenshot=True)  # start the payload + capture the screen
 
 
-@mcp.tool()
+@tool()
 def selftest() -> str:
     """Daemon self-test / diagnostics: is the daemon up, is the BLE link connected, cached-device
     status, ping round-trip time, idle timer. Does NOT force a connect (reports current state).
@@ -590,7 +632,7 @@ def selftest() -> str:
     return _text_call(["selftest"], timeout=20)
 
 
-@mcp.tool()
+@tool()
 def read_latest(folder: str = "/ext/nfc") -> str:
     """Read the MOST-RECENTLY-SAVED file in a Flipper folder over BLE (newest by timestamp) — e.g. pull
     the NFC card / Sub-GHz capture / RFID dump you just saved on the device. folder: e.g. '/ext/nfc',
@@ -599,7 +641,7 @@ def read_latest(folder: str = "/ext/nfc") -> str:
 
 
 # ---- M5: gated, scheduled, read-only health-watch ---------------------------
-@mcp.tool()
+@tool()
 def healthwatch(action: str = "status") -> str:
     """Manage the M5 unattended HEALTH-WATCH — a scheduled, READ-ONLY job that polls the Flipper
     (battery / storage / clock / firmware / reachability) and fires a macOS notification on anomalies
@@ -627,37 +669,6 @@ def healthwatch(action: str = "status") -> str:
         return (r.stdout + r.stderr).strip() or "(no output)"
     except Exception as e:
         return f"healthwatch {sub} failed: {e}"
-
-
-# ---- annotate tools (read-only vs destructive) for the client approval UI ---
-from mcp.types import ToolAnnotations as _TA  # noqa: E402
-
-_RO = {
-    "scan",
-    "playbook",
-    "device_info",
-    "power_info",
-    "ping",
-    "get_datetime",
-    "desktop_is_locked",
-    "app_lock_status",
-    "screenshot",
-    "storage_list",
-    "storage_read",
-    "storage_stat",
-    "storage_info",
-    "storage_md5",
-    "app_get_error",
-    "gpio_read",
-    "selftest",
-    "read_latest",
-}
-_DESTRUCTIVE = {"storage_delete", "transmit_subghz", "transmit_infrared", "reboot", "run_badusb"}
-for _n, _t in mcp._tool_manager._tools.items():
-    if _n in _RO:
-        _t.annotations = _TA(readOnlyHint=True)
-    elif _n in _DESTRUCTIVE:
-        _t.annotations = _TA(readOnlyHint=False, destructiveHint=True)
 
 
 if __name__ == "__main__":
